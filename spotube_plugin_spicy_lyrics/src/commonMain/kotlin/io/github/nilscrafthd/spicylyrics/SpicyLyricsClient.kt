@@ -1,0 +1,120 @@
+/*
+ * Copyright (C) 2026 nilscrafthd and contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package io.github.nilscrafthd.spicylyrics
+
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
+import org.spotube.plugin_interfaces.host_apis.HttpClientAPI
+import org.spotube.plugin_interfaces.host_apis.HttpMethod
+import org.spotube.plugin_interfaces.host_apis.HttpResponse
+import org.spotube.plugin_interfaces.plugin_apis.lyrics.LyricsResponse
+import org.spotube.plugin_interfaces.plugin_apis.metadata.track.MetadataTrack
+
+/** A failure the user should see (shown by Spotube in place of the lyrics). */
+class SpicyLyricsException(message: String) : Exception(message)
+
+internal val spicyJson = Json {
+    ignoreUnknownKeys = true
+    isLenient = false
+    explicitNulls = false
+}
+
+/**
+ * Talks to the Spicy Lyrics developer API (or a proxy with the same paths) through the host's
+ * HTTP client. Returns null when the API has no lyrics for a track; throws
+ * [SpicyLyricsException] when it cannot answer (rate limit, refused key, server error), so a
+ * failure is never mistaken for "no lyrics".
+ */
+class SpicyLyricsClient(private val http: HttpClientAPI) {
+
+    suspend fun lyricsFor(config: SpicyLyricsConfig, track: MetadataTrack): LyricsResponse? {
+        // Spotify id first: community syncs belong to one Spotify release.
+        val ids = listOfNotNull(
+            spotifyTrackIdOf(track.id, track.externalUri),
+            normalizedIsrc(track.isrcCode)
+        ).distinct()
+
+        for (id in ids) {
+            lyricsById(config, id)?.let { return it }
+        }
+        val found = search(config, track) ?: return null
+        return if (found in ids) null else lyricsById(config, found)
+    }
+
+    private suspend fun lyricsById(config: SpicyLyricsConfig, id: String): LyricsResponse? {
+        val response = get(config, "/v1/lyrics/${encodeComponent(id)}") ?: return null
+        val body = spicyJson.decodeFromString<SpicyEnvelope<SpicyLyricsBody>>(response).body ?: return null
+        return body.toLyricsResponse().takeIf {
+            !it.syncedLyrics.isNullOrEmpty() || !it.plainLyrics.isNullOrBlank()
+        }
+    }
+
+    /** Looks the track up by title/artist/album/duration; only an `exact` match is trusted. */
+    private suspend fun search(config: SpicyLyricsConfig, track: MetadataTrack): String? {
+        if (track.title.isBlank()) return null
+        val query = buildList {
+            add("title" to track.title)
+            track.artists.firstOrNull()?.name?.takeIf { it.isNotBlank() }?.let { add("artist" to it) }
+            track.album?.title?.takeIf { it.isNotBlank() }?.let { add("album" to it) }
+            if (track.durationMs > 0) add("duration" to (track.durationMs / 1000.0).toString())
+        }.joinToString("&") { (k, v) -> "$k=${encodeComponent(v)}" }
+        val response = get(config, "/v1/tracks/search?$query") ?: return null
+        val results = spicyJson.decodeFromString<SpicyEnvelope<SpicySearchBody>>(response).body?.results.orEmpty()
+        return results.firstOrNull()?.takeIf { it.tier == "exact" }?.id
+    }
+
+    /** The response body, null for "not found", or a [SpicyLyricsException]. */
+    private suspend fun get(config: SpicyLyricsConfig, path: String): String? {
+        val headers = buildMap {
+            put("Accept", "application/json")
+            config.apiKey?.let { put("Authorization", "Bearer $it") }
+        }
+        val response: HttpResponse = try {
+            http.request(HttpMethod.Get, config.effectiveUrl + path, headers, null)
+        } catch (e: Exception) {
+            throw SpicyLyricsException("Spicy Lyrics is not reachable. Check your connection or the API address in the plugin settings.")
+        }
+        return when (response.statusCode) {
+            in 200..299 -> response.body
+            400, 404 -> null // unknown id or no lyrics
+            401, 403 -> throw SpicyLyricsException(
+                if (config.apiKey != null) "Spicy Lyrics refused your API key. Check it in the plugin settings."
+                else "The Spicy Lyrics proxy refused the request (HTTP ${response.statusCode})."
+            )
+            429 -> throw SpicyLyricsException("Spicy Lyrics rate limit reached. Try again in a minute.")
+            else -> throw SpicyLyricsException("Spicy Lyrics answered HTTP ${response.statusCode}. Try again later.")
+        }
+    }
+}
+
+/** Percent-encodes [value] for a URL path segment or query value (RFC 3986 unreserved kept). */
+internal fun encodeComponent(value: String): String = buildString {
+    for (byte in value.encodeToByteArray()) {
+        val c = byte.toInt() and 0xff
+        val ch = c.toChar()
+        if (ch in 'A'..'Z' || ch in 'a'..'z' || ch in '0'..'9' || ch == '-' || ch == '.' || ch == '_' || ch == '~') {
+            append(ch)
+        } else {
+            append('%')
+            append(HEX[c shr 4])
+            append(HEX[c and 0x0f])
+        }
+    }
+}
+
+private const val HEX = "0123456789ABCDEF"

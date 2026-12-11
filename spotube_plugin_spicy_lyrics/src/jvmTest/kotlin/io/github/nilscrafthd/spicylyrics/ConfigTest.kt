@@ -1,0 +1,79 @@
+/*
+ * Copyright (C) 2026 nilscrafthd and contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package io.github.nilscrafthd.spicylyrics
+
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class ConfigTest {
+
+    @Test
+    fun apiAddressMustBeHttpsWithoutCredentials() {
+        assertEquals("https://api.spicylyrics.org", normalizeApiUrl(" https://api.spicylyrics.org/ "))
+        assertEquals("https://proxy.example/v1base", normalizeApiUrl("https://proxy.example/v1base"))
+        assertNull(normalizeApiUrl("http://api.spicylyrics.org"))
+        assertNull(normalizeApiUrl("https://user@evil.example"))
+        assertNull(normalizeApiUrl("https://evil.example?x=1"))
+        assertNull(normalizeApiUrl("https://"))
+        assertNull(normalizeApiUrl("javascript:alert(1)"))
+    }
+
+    @Test
+    fun keysArePrintableAscii() {
+        assertEquals("abc-123", normalizeApiKey("  abc-123 "))
+        assertNull(normalizeApiKey("with space"))
+        assertNull(normalizeApiKey("line\nbreak"))
+        assertNull(normalizeApiKey(""))
+    }
+
+    @Test
+    fun storeRoundTripsAndDefaultsAreNotStored() = runTest {
+        val storage = FakeStorage()
+        val store = SpicyLyricsConfigStore(storage)
+        assertEquals(SpicyLyricsConfig(), store.load())
+        store.save(SpicyLyricsConfig(apiUrl = "https://proxy.example", apiKey = "k1"))
+        assertEquals(SpicyLyricsConfig("https://proxy.example", "k1"), store.load())
+        store.save(SpicyLyricsConfig())
+        assertTrue(storage.values.isEmpty())
+    }
+
+    @Test
+    fun submissionsKeepTheSavedKeyUnlessReplacedOrRemoved() {
+        val current = SpicyLyricsConfig(apiKey = "saved")
+        assertEquals("saved", applySubmission(current, """{"apiUrl":"","apiKey":""}""")!!.apiKey)
+        assertEquals("new", applySubmission(current, """{"apiUrl":"","apiKey":"new"}""")!!.apiKey)
+        assertNull(applySubmission(current, """{"apiUrl":"","apiKey":"","removeKey":true}""")!!.apiKey)
+        assertEquals(SpicyLyricsConfig(), applySubmission(current, """{"reset":true}"""))
+        // An invalid address keeps the old one; garbage is ignored.
+        assertEquals(DEFAULT_PROXY_URL, applySubmission(current, """{"apiUrl":"http://x"}""")!!.apiUrl)
+        assertNull(applySubmission(current, "not json"))
+    }
+
+    @Test
+    fun theSettingsPageNeverContainsTheKeyAndEscapesTheAddress() {
+        val html = configPageHtml(SpicyLyricsConfig(apiUrl = "https://a.example/\"><script>", apiKey = "secret-dummy"))
+        assertFalse("secret-dummy" in html)
+        assertFalse("\"><script>" in html)
+        assertTrue("&quot;&gt;&lt;script&gt;" in html)
+        assertTrue("A key is saved" in html)
+    }
+}

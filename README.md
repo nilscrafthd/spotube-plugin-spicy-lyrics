@@ -1,0 +1,60 @@
+# Spicy Lyrics for Spotube
+
+A [Spotube](https://github.com/team-spotube/spotube) lyrics plugin that fetches word-synced lyrics
+from the [Spicy Lyrics developer API](https://developers.spicylyrics.org): community syncs with
+per-syllable timing, background vocals and duet sides, plus Apple Music syncs. Line-synced and
+static lyrics are returned when that is all the API has.
+
+Spotube shows word-synced lyrics in its animated lyrics view. This plugin only provides the data.
+
+Not affiliated with Spicy Lyrics. Lyrics and syncs belong to their authors; the plugin passes on
+the attribution the API returns (provider, uploader, maker, songwriters) and Spotube shows it
+below the lyrics.
+
+## Status
+
+Needs a Spotube build with syllable timing in the plugin API
+([team-spotube/spotube#3303](https://github.com/team-spotube/spotube/pull/3303), plugin API 0.3.0).
+Until a `plugin_interfaces` release with those fields is on Maven Central, the plugin is built
+against a Spotube checkout (see below).
+
+## Settings
+
+Spotube → Plugins → Spicy Lyrics → Configure:
+
+| Setting | Default | |
+|---|---|---|
+| API address | `https://spotube.netherite-host.de` | Community proxy in front of the API that holds a server key, so no key of your own is needed. Rate limited per address, responses cached for a day. |
+| Own API key | none | Your key from developers.spicylyrics.org. With a key, requests go to `https://api.spicylyrics.org` (or another https address you enter), never to the community proxy. |
+
+The key is stored in Spotube's per-plugin storage, sent only as a `Bearer` header over https and
+never shown again in the settings page. "Reset to defaults" removes both settings.
+
+## Behaviour
+
+- Lookup order: Spotify track id, then ISRC, then a search by title, artist, album and duration;
+  only an `exact` search match is used.
+- No lyrics: the plugin returns nothing. It does not fall back to another source.
+- Errors (rate limit, refused key, server or network error) are reported to Spotube, which shows
+  the message instead of the lyrics.
+- Results are cached per track for the session; errors are not cached.
+
+## Build
+
+Requirements: JDK 21, a Spotube checkout that contains the PR above next to this repository.
+
+```bash
+./gradlew -PspotubeCheckout=../spotube :spotube_plugin_spicy_lyrics:jvmTest
+./gradlew -PspotubeCheckout=../spotube :spotube_plugin_spicy_lyrics:packageProductionPlugin
+```
+
+The plugin is written to `spotube_plugin_spicy_lyrics/build/distributions/plugin-production.smplug`
+and installed from Spotube's plugin page.
+
+The Spotube Gradle plugin (0.3.0) has no `configurable` option yet, so the build adds
+`"configurable": true` to the generated `plugin.json`.
+
+## License
+
+AGPL-3.0-or-later. The lyrics view in Spotube that renders these lyrics is modelled on
+[Spicy Lyrics](https://github.com/Spikerko/spicy-lyrics) (AGPL-3.0).

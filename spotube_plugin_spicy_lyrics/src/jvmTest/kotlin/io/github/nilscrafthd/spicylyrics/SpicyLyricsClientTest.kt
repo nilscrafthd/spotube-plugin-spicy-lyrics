@@ -1,0 +1,114 @@
+/*
+ * Copyright (C) 2026 nilscrafthd and contributors
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/>.
+ */
+
+package io.github.nilscrafthd.spicylyrics
+
+import kotlinx.coroutines.test.runTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class SpicyLyricsClientTest {
+
+    @Test
+    fun usesTheProxyWithoutAKey() = runTest {
+        val http = FakeHttp { ok(LINE_LYRICS) }
+        val lyrics = SpicyLyricsClient(http).lyricsFor(SpicyLyricsConfig(), track())
+        assertEquals("Hello", lyrics!!.syncedLyrics!!.single().text)
+        val request = http.requests.single()
+        assertEquals("$DEFAULT_PROXY_URL/v1/lyrics/1QV6tiMFM6fSOKOGLMHYYg", request.url)
+        assertFalse("Authorization" in request.headers)
+    }
+
+    @Test
+    fun anOwnKeyGoesToTheOfficialApiNeverToTheProxy() = runTest {
+        val http = FakeHttp { ok(LINE_LYRICS) }
+        SpicyLyricsClient(http).lyricsFor(SpicyLyricsConfig(apiKey = "dummy-key"), track())
+        val request = http.requests.single()
+        assertTrue(request.url.startsWith("$OFFICIAL_API_URL/"))
+        assertEquals("Bearer dummy-key", request.headers["Authorization"])
+    }
+
+    @Test
+    fun aMissIsNullAndFallsBackToNothing() = runTest {
+        val http = FakeHttp { url ->
+            if ("/v1/tracks/search" in url) ok("""{"Body":{"results":[{"id":"x","tier":"fuzzy"}]},"Status":200}""")
+            else status(404)
+        }
+        assertNull(SpicyLyricsClient(http).lyricsFor(SpicyLyricsConfig(), track()))
+        // Only Spicy Lyrics is asked: lyrics by id, then the search; a fuzzy match is not used.
+        assertEquals(2, http.requests.size)
+        assertTrue(http.requests.all { it.url.startsWith(DEFAULT_PROXY_URL) })
+    }
+
+    @Test
+    fun searchEncodesTheQueryAndTrustsOnlyExactMatches() = runTest {
+        val http = FakeHttp { url ->
+            when {
+                "/v1/tracks/search" in url -> ok("""{"Body":{"results":[{"id":"OTHERID","tier":"exact"}]},"Status":200}""")
+                url.endsWith("/v1/lyrics/OTHERID") -> ok(LINE_LYRICS)
+                else -> status(404)
+            }
+        }
+        val lyrics = SpicyLyricsClient(http).lyricsFor(SpicyLyricsConfig(), track(externalUri = "https://music.youtube.com/watch?v=1", id = "yt"))
+        assertNotNull(lyrics)
+        val search = http.requests.first { "/v1/tracks/search" in it.url }.url
+        assertTrue("title=A%20Song%20%26%20More" in search, search)
+        assertTrue("artist=Some%20Artist" in search, search)
+        assertTrue("duration=200.5" in search, search)
+    }
+
+    @Test
+    fun errorsAreShownNotHidden() = runTest {
+        for ((code, text) in listOf(429 to "rate limit", 500 to "HTTP 500", 401 to "refused")) {
+            val e = assertFailsWith<SpicyLyricsException> {
+                SpicyLyricsClient(FakeHttp { status(code) }).lyricsFor(SpicyLyricsConfig(), track())
+            }
+            assertTrue(text in e.message!!, e.message)
+        }
+        val down = FakeHttp { throw IllegalStateException("offline") }
+        assertFailsWith<SpicyLyricsException> { SpicyLyricsClient(down).lyricsFor(SpicyLyricsConfig(), track()) }
+    }
+
+    @Test
+    fun cachesPerTrackButNotErrors() = runTest {
+        var fail = true
+        val http = FakeHttp { if (fail) status(503) else ok(LINE_LYRICS) }
+        val storage = FakeStorage()
+        val api = RealLyricsAPI(SpicyLyricsClient(http), SpicyLyricsConfigStore(storage))
+        assertFailsWith<SpicyLyricsException> { api.getLyrics(track()) }
+        fail = false
+        assertNotNull(api.getLyrics(track()))
+        assertNotNull(api.getLyrics(track()))
+        assertEquals(2, http.requests.size) // the error was retried, the hit was cached
+
+        // Changing the settings drops the cache.
+        storage.putString(KEY_API_KEY, "dummy-key")
+        api.getLyrics(track())
+        assertEquals(3, http.requests.size)
+        assertTrue(http.requests.last().url.startsWith(OFFICIAL_API_URL))
+    }
+
+    @Test
+    fun encodesPathAndQueryComponents() {
+        assertEquals("a%2Fb%3F%23%C3%A4%20~", encodeComponent("a/b?#ä ~"))
+    }
+}
