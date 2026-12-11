@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.1
+
+- Fixed the settings page rendering unreadable in the plugin WebView (dark text on the dark
+  background): the page now sets its own dark colors instead of relying on `color-scheme`.
+
 ## 0.1.0
 
 - Word-synced, line-synced and static lyrics from the Spicy Lyrics developer API.

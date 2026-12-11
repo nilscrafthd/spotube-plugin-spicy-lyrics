@@ -80,18 +80,23 @@ internal fun configPageHtml(config: SpicyLyricsConfig): String {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Spicy Lyrics</title>
 <style>
-  :root { color-scheme: light dark; }
-  body { font-family: system-ui, sans-serif; padding: 20px; max-width: 520px; margin: 0 auto; line-height: 1.45; }
+  /* The host WebView loads this as data/HTML content without app colors, and Android's WebView
+     does not apply prefers-color-scheme to it: without explicit colors the text renders black on
+     the dark background. Fixed dark palette, like the Last.fm plugin's login page. */
+  :root { color-scheme: dark; }
+  body { background: #141414; color: #f0f0f0; font-family: system-ui, sans-serif; padding: 20px; max-width: 520px; margin: 0 auto; line-height: 1.45; }
   h2 { margin-top: 0; }
   label { display: block; font-weight: 600; margin: 16px 0 6px; }
   label.row { font-weight: normal; display: flex; gap: 8px; align-items: center; }
-  input[type=url], input[type=password] { width: 100%; padding: 9px 10px; box-sizing: border-box; font-size: 15px; }
-  .hint { opacity: .75; font-size: 14px; margin: 6px 0; }
-  .ok { color: #2e7d32; font-size: 14px; margin: 6px 0; }
-  .err { color: #c62828; font-size: 14px; min-height: 1.2em; }
+  input[type=url], input[type=password] { width: 100%; padding: 9px 10px; box-sizing: border-box; font-size: 15px; background: #1e1e1e; color: #f0f0f0; border: 1px solid #3d3d3d; border-radius: 8px; }
+  input:focus { outline: none; border-color: #e0b34d; }
+  .hint { color: #b8b8b8; font-size: 14px; margin: 6px 0; }
+  .ok { color: #7bc47f; font-size: 14px; margin: 6px 0; }
+  .err { color: #ff8a80; font-size: 14px; min-height: 1.2em; }
   .buttons { display: flex; gap: 10px; margin-top: 20px; flex-wrap: wrap; }
-  button { padding: 9px 16px; font-size: 15px; cursor: pointer; }
-  footer { margin-top: 28px; font-size: 13px; opacity: .7; }
+  button { padding: 9px 16px; font-size: 15px; cursor: pointer; background: #262626; color: #f0f0f0; border: 1px solid #3d3d3d; border-radius: 8px; }
+  button:hover { background: #303030; }
+  footer { margin-top: 28px; font-size: 13px; color: #8f8f8f; }
 </style>
 </head>
 <body>
