@@ -64,6 +64,12 @@ Requirements: JDK 21, a Spotube checkout that contains the PR above next to this
 The plugin is written to `spotube_plugin_spicy_lyrics/build/distributions/plugin-production.smplug`
 and installed from Spotube's plugin page.
 
+**Release builds must run with the C locale** (`LC_ALL=C.UTF-8 ./gradlew --stop`, then the same
+variable on the build). The Zipline plugin compiles the JavaScript to QuickJS bytecode with the
+C library's number parser; under a German (or any decimal-comma) locale number literals such as
+`9.007199254740991E15` are baked in as `9`, and the finished plugin fails on every Long with
+"... can't be deserialized to Long due to a potential precision loss".
+
 The Spotube Gradle plugin (0.3.0) has no `configurable` option yet, so the build adds
 `"configurable": true` to the generated `plugin.json`.
 
