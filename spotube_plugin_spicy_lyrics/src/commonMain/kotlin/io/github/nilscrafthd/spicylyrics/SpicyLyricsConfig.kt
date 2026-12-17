@@ -31,6 +31,7 @@ const val OFFICIAL_API_URL = "https://api.spicylyrics.org"
 
 internal const val KEY_API_URL = "api_url"
 internal const val KEY_API_KEY = "api_key"
+internal const val KEY_CANVAS = "canvas"
 
 /**
  * User settings of the plugin.
@@ -38,10 +39,14 @@ internal const val KEY_API_KEY = "api_key"
  * @property apiUrl base URL: the proxy, the official API, or a proxy of the user's own.
  * @property apiKey the user's own developer key, or null. Sent only as a bearer header over
  * https, never logged, never shown again in the settings page.
+ * @property canvas also look up the track's canvas video (one extra request per track) so
+ * Spotube can show it behind the lyrics or as the cover. Only the community proxy and
+ * proxies of the same kind answer it; the official API has no canvas, so nothing is asked there.
  */
 data class SpicyLyricsConfig(
     val apiUrl: String = DEFAULT_PROXY_URL,
     val apiKey: String? = null,
+    val canvas: Boolean = true,
 ) {
     /**
      * Where requests go. A key is never sent to the community proxy: with a key and the default
@@ -71,6 +76,7 @@ class SpicyLyricsConfigStore(private val storage: PersistedStorageAPI) {
     suspend fun load(): SpicyLyricsConfig = SpicyLyricsConfig(
         apiUrl = storage.getString(KEY_API_URL)?.let(::normalizeApiUrl) ?: DEFAULT_PROXY_URL,
         apiKey = storage.getString(KEY_API_KEY)?.let(::normalizeApiKey),
+        canvas = storage.getString(KEY_CANVAS) != "0",
     )
 
     suspend fun save(config: SpicyLyricsConfig) {
@@ -78,5 +84,6 @@ class SpicyLyricsConfigStore(private val storage: PersistedStorageAPI) {
         else storage.putString(KEY_API_URL, config.apiUrl)
         val key = config.apiKey
         if (key == null) storage.remove(KEY_API_KEY) else storage.putString(KEY_API_KEY, key)
+        if (config.canvas) storage.remove(KEY_CANVAS) else storage.putString(KEY_CANVAS, "0")
     }
 }

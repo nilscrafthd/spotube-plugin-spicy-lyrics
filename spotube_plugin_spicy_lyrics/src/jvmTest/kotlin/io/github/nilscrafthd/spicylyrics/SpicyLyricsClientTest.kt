@@ -31,7 +31,7 @@ class SpicyLyricsClientTest {
     @Test
     fun usesTheProxyWithoutAKey() = runTest {
         val http = FakeHttp { ok(LINE_LYRICS) }
-        val lyrics = SpicyLyricsClient(http).lyricsFor(SpicyLyricsConfig(), track())
+        val lyrics = SpicyLyricsClient(http).lyricsFor(SpicyLyricsConfig(canvas = false), track())
         assertEquals("Hello", lyrics!!.syncedLyrics!!.single().text)
         val request = http.requests.single()
         assertEquals("$DEFAULT_PROXY_URL/v1/lyrics/1QV6tiMFM6fSOKOGLMHYYg", request.url)
@@ -53,7 +53,7 @@ class SpicyLyricsClientTest {
             if ("/v1/tracks/search" in url) ok("""{"Body":{"results":[{"id":"x","tier":"fuzzy"}]},"Status":200}""")
             else status(404)
         }
-        assertNull(SpicyLyricsClient(http).lyricsFor(SpicyLyricsConfig(), track()))
+        assertNull(SpicyLyricsClient(http).lyricsFor(SpicyLyricsConfig(canvas = false), track()))
         // Only Spicy Lyrics is asked: lyrics by id, then the search; a fuzzy match is not used.
         assertEquals(2, http.requests.size)
         assertTrue(http.requests.all { it.url.startsWith(DEFAULT_PROXY_URL) })
@@ -93,6 +93,7 @@ class SpicyLyricsClientTest {
         var fail = true
         val http = FakeHttp { if (fail) status(503) else ok(LINE_LYRICS) }
         val storage = FakeStorage()
+        storage.putString(KEY_CANVAS, "0")
         val api = RealLyricsAPI(SpicyLyricsClient(http), SpicyLyricsConfigStore(storage))
         assertFailsWith<SpicyLyricsException> { api.getLyrics(track()) }
         fail = false
@@ -105,6 +106,51 @@ class SpicyLyricsClientTest {
         api.getLyrics(track())
         assertEquals(3, http.requests.size)
         assertTrue(http.requests.last().url.startsWith(OFFICIAL_API_URL))
+    }
+
+    private val canvasJson = """{"canvasUrl":"https://canvaz.scdn.co/upload/licensor/x/video/y.cnvs.mp4"}"""
+
+    @Test
+    fun theCanvasUrlIsAddedToTheLyrics() = runTest {
+        val http = FakeHttp { url -> if ("/v1/canvas/" in url) ok(canvasJson) else ok(LINE_LYRICS) }
+        val lyrics = SpicyLyricsClient(http).lyricsFor(SpicyLyricsConfig(), track())!!
+        assertEquals("https://canvaz.scdn.co/upload/licensor/x/video/y.cnvs.mp4", lyrics.canvasUrl)
+        assertEquals("Hello", lyrics.syncedLyrics!!.single().text)
+        assertTrue(http.requests.any { it.url == "$DEFAULT_PROXY_URL/v1/canvas/1QV6tiMFM6fSOKOGLMHYYg" })
+    }
+
+    @Test
+    fun aTrackWithoutLyricsCanStillCarryACanvas() = runTest {
+        val http = FakeHttp { url -> if ("/v1/canvas/" in url) ok(canvasJson) else status(404) }
+        val lyrics = SpicyLyricsClient(http).lyricsFor(SpicyLyricsConfig(), track())!!
+        assertNotNull(lyrics.canvasUrl)
+        assertNull(lyrics.syncedLyrics)
+        assertNull(lyrics.plainLyrics)
+    }
+
+    @Test
+    fun aBrokenCanvasNeverBreaksTheLyrics() = runTest {
+        for (canvas in listOf(status(500), status(429), status(404), ok("not json"), ok("""{"canvasUrl":"http://insecure.example/a.mp4"}"""))) {
+            val http = FakeHttp { url -> if ("/v1/canvas/" in url) canvas else ok(LINE_LYRICS) }
+            val lyrics = SpicyLyricsClient(http).lyricsFor(SpicyLyricsConfig(), track())!!
+            assertNull(lyrics.canvasUrl)
+            assertEquals("Hello", lyrics.syncedLyrics!!.single().text)
+        }
+    }
+
+    @Test
+    fun theCanvasIsOnlyAskedWhenWantedAndPossible() = runTest {
+        fun canvasRequests(config: SpicyLyricsConfig, t: org.spotube.plugin_interfaces.plugin_apis.metadata.track.MetadataTrack): Int {
+            val http = FakeHttp { ok(LINE_LYRICS) }
+            kotlinx.coroutines.test.runTest { SpicyLyricsClient(http).lyricsFor(config, t) }
+            return http.requests.count { "/v1/canvas/" in it.url }
+        }
+        assertEquals(1, canvasRequests(SpicyLyricsConfig(), track()))
+        assertEquals(0, canvasRequests(SpicyLyricsConfig(canvas = false), track()))
+        // The official API has no canvas route.
+        assertEquals(0, canvasRequests(SpicyLyricsConfig(apiKey = "dummy-key"), track()))
+        // Not a Spotify track: nothing to look up.
+        assertEquals(0, canvasRequests(SpicyLyricsConfig(), track(id = "yt", externalUri = "https://music.youtube.com/watch?v=1")))
     }
 
     @Test

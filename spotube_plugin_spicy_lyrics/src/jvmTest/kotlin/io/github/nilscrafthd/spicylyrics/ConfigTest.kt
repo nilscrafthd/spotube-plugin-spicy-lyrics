@@ -54,6 +54,22 @@ class ConfigTest {
         assertEquals(SpicyLyricsConfig("https://proxy.example", "k1"), store.load())
         store.save(SpicyLyricsConfig())
         assertTrue(storage.values.isEmpty())
+        // Canvas is on by default; only turning it off is stored.
+        store.save(SpicyLyricsConfig(canvas = false))
+        assertFalse(store.load().canvas)
+        store.save(SpicyLyricsConfig(canvas = true))
+        assertTrue(storage.values.isEmpty())
+    }
+
+    @Test
+    fun theCanvasChoiceComesFromThePageAndOlderPagesKeepIt() {
+        val current = SpicyLyricsConfig(canvas = true)
+        assertFalse(applySubmission(current, """{"apiUrl":"","apiKey":"","canvas":false}""")!!.canvas)
+        assertTrue(applySubmission(SpicyLyricsConfig(canvas = false), """{"apiUrl":"","apiKey":"","canvas":true}""")!!.canvas)
+        assertFalse(applySubmission(SpicyLyricsConfig(canvas = false), """{"apiUrl":"","apiKey":""}""")!!.canvas)
+        assertTrue(applySubmission(SpicyLyricsConfig(canvas = false), """{"reset":true}""")!!.canvas)
+        assertTrue("id=\"canvas\" type=\"checkbox\" checked" in configPageHtml(current))
+        assertFalse("id=\"canvas\" type=\"checkbox\" checked" in configPageHtml(SpicyLyricsConfig(canvas = false)))
     }
 
     @Test

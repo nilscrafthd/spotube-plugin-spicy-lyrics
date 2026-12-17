@@ -17,6 +17,9 @@
 
 package io.github.nilscrafthd.spicylyrics
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import org.spotube.plugin_interfaces.host_apis.HttpClientAPI
@@ -42,7 +45,38 @@ internal val spicyJson = Json {
  */
 class SpicyLyricsClient(private val http: HttpClientAPI) {
 
-    suspend fun lyricsFor(config: SpicyLyricsConfig, track: MetadataTrack): LyricsResponse? {
+    suspend fun lyricsFor(config: SpicyLyricsConfig, track: MetadataTrack): LyricsResponse? = coroutineScope {
+        // The canvas is asked alongside, so a slow answer never delays the lyrics by more than itself.
+        val canvas = async { canvasFor(config, track) }
+        val lyrics = lyricsOnlyFor(config, track)
+        val canvasUrl = canvas.await()
+        when {
+            canvasUrl == null -> lyrics
+            // A track without lyrics can still have a canvas worth showing.
+            lyrics == null -> LyricsResponse(syncedLyrics = null, plainLyrics = null, canvasUrl = canvasUrl)
+            else -> lyrics.copy(canvasUrl = canvasUrl)
+        }
+    }
+
+    /**
+     * The canvas video of [track] from the community proxy, or null for none. Never fails: a
+     * canvas is an extra, so any problem here just means no video.
+     */
+    private suspend fun canvasFor(config: SpicyLyricsConfig, track: MetadataTrack): String? {
+        if (!config.canvas || config.effectiveUrl == OFFICIAL_API_URL) return null
+        val id = spotifyTrackIdOf(track.id, track.externalUri) ?: return null
+        return try {
+            val body = get(config, "/v1/canvas/${encodeComponent(id)}") ?: return null
+            spicyJson.decodeFromString<SpicyCanvasBody>(body).canvasUrl
+                ?.takeIf { it.startsWith("https://") }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    private suspend fun lyricsOnlyFor(config: SpicyLyricsConfig, track: MetadataTrack): LyricsResponse? {
         // Spotify id first: community syncs belong to one Spotify release.
         val ids = listOfNotNull(
             spotifyTrackIdOf(track.id, track.externalUri),
