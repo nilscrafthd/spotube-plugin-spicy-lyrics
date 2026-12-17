@@ -109,7 +109,7 @@ the community proxy, which needs no key.</p>
 <form id="form" autocomplete="off">
   <label for="apiUrl">API address</label>
   <input id="apiUrl" type="url" value="$url" placeholder="$proxy" spellcheck="false">
-  <p class="hint">Default: $proxy. With your own key the official API ($official) is used unless you enter another https address.</p>
+  <p class="hint">Default: $proxy. With your own key the official API ($official) is used unless you enter another address. Running a proxy yourself? Enter its address, e.g. https://proxy.example or http://192.168.1.20:8080.</p>
 
   <label for="apiKey">Own API key (optional)</label>
   <input id="apiKey" type="password" placeholder="Bearer key from developers.spicylyrics.org" spellcheck="false">
@@ -134,7 +134,9 @@ the community proxy, which needs no key.</p>
     if (v === "") return true;
     try {
       var u = new URL(v);
-      return u.protocol === "https:" && u.hostname !== "" && u.username === "" && u.password === "" && u.search === "" && u.hash === "";
+      var local = /^(localhost|[^.]+\.localhost|127(\.\d{1,3}){3}|10(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2})$/i.test(u.hostname);
+      var scheme = u.protocol === "https:" || (u.protocol === "http:" && local);
+      return scheme && u.hostname !== "" && u.username === "" && u.password === "" && u.search === "" && u.hash === "";
     } catch (e) { return false; }
   }
   var form = document.getElementById("form");
@@ -144,7 +146,7 @@ the community proxy, which needs no key.</p>
     var url = document.getElementById("apiUrl").value.trim();
     var key = document.getElementById("apiKey").value.trim();
     var remove = document.getElementById("removeKey");
-    if (!validUrl(url)) { error.textContent = "The address must be an https URL without credentials or query."; return; }
+    if (!validUrl(url)) { error.textContent = "The address must be an https URL (http only for this computer or your local network) without credentials or query."; return; }
     if (key !== "" && !/^[\x21-\x7e]{1,256}${'$'}/.test(key)) { error.textContent = "The key contains characters an API key cannot have."; return; }
     send({ apiUrl: url, apiKey: key, removeKey: remove.type === "checkbox" && remove.checked, canvas: document.getElementById("canvas").checked });
   });

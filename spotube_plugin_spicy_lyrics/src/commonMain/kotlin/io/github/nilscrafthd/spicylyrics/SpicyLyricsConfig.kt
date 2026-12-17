@@ -56,15 +56,34 @@ data class SpicyLyricsConfig(
         get() = if (apiKey != null && apiUrl == DEFAULT_PROXY_URL) OFFICIAL_API_URL else apiUrl
 }
 
-/** [url] trimmed and without a trailing slash, if it can be an API base (https, a host, no credentials). */
+/**
+ * [url] trimmed and without a trailing slash, if it can be an API base: a host, no credentials,
+ * https. Plain http is accepted only for a proxy on this machine or in a private network
+ * ([isLocalHost]), e.g. `http://localhost:8080` or `http://192.168.1.20:8080`.
+ */
 fun normalizeApiUrl(url: String): String? {
     val trimmed = url.trim().trimEnd('/')
-    if (!trimmed.startsWith("https://", ignoreCase = true)) return null
-    val rest = trimmed.substring("https://".length)
+    val scheme = when {
+        trimmed.startsWith("https://", ignoreCase = true) -> "https://"
+        trimmed.startsWith("http://", ignoreCase = true) -> "http://"
+        else -> return null
+    }
+    val rest = trimmed.substring(scheme.length)
     if (rest.any { it.isWhitespace() || it == '@' || it == '?' || it == '#' || it == '\\' }) return null
     val host = rest.substringBefore('/').substringBefore(':')
     if (host.isEmpty() || !host.all { it.isLetterOrDigit() || it == '.' || it == '-' }) return null
-    return "https://" + rest
+    if (scheme == "http://" && !isLocalHost(host)) return null
+    return scheme + rest
+}
+
+/** `localhost`, loopback and private-network IPv4 addresses (10/8, 172.16/12, 192.168/16). */
+fun isLocalHost(host: String): Boolean {
+    val h = host.lowercase()
+    if (h == "localhost" || h.endsWith(".localhost")) return true
+    val parts = h.split('.')
+    if (parts.size != 4) return false
+    val n = parts.map { p -> p.toIntOrNull()?.takeIf { it in 0..255 && p.length <= 3 } ?: return false }
+    return n[0] == 127 || n[0] == 10 || (n[0] == 192 && n[1] == 168) || (n[0] == 172 && n[1] in 16..31)
 }
 
 /** A key as the API expects it: printable ASCII without spaces, at most 256 characters. */

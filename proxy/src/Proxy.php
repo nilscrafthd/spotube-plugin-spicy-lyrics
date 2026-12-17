@@ -9,9 +9,11 @@
  * And one extra, not part of the Spicy Lyrics API:
  *   GET /v1/canvas/{spotifyTrackId}   ->  {"canvasUrl":"https://canvaz.scdn.co/..."}
  * The track's Spotify Canvas (short looping video), looked up at a Spotify-Canvas-API
- * instance (https://github.com/Paxsenix0/Spotify-Canvas-API) set as "canvas_upstream" in
- * config.php. Without that setting the route answers 404 "canvas_disabled". The Spicy Lyrics
- * secret key is never sent there.
+ * itself (SpotifyCanvas.php) with a Spotify session cookie, "canvas_sp_dc" in config.php (or env
+ * SPOTIFY_SP_DC). Alternatively "canvas_upstream" can point at a separate Spotify-Canvas-API
+ * instance (https://github.com/Paxsenix0/Spotify-Canvas-API). With neither the route answers
+ * 404 "canvas_disabled". The Spicy Lyrics secret key is never sent to either, and the cookie
+ * only ever goes to Spotify.
  *
  * The Spicy Lyrics secret key stays on this server. Clients may be asked for a
  * shared access token (sent as "Authorization: Bearer <token>"), and each client
@@ -20,6 +22,8 @@
  */
 
 declare(strict_types=1);
+
+require_once __DIR__ . '/SpotifyCanvas.php';
 
 final class SpicyProxy
 {
@@ -131,7 +135,9 @@ final class SpicyProxy
     private function handleCanvas(string $trackId): void
     {
         $base = rtrim((string) ($this->config['canvas_upstream'] ?? ''), '/');
-        if ($base === '') {
+        $envDc = getenv('SPOTIFY_SP_DC');
+        $spDc = trim((string) ($this->config['canvas_sp_dc'] ?? (is_string($envDc) ? $envDc : '')));
+        if ($base === '' && $spDc === '') {
             $this->error(404, 'canvas_disabled');
             return;
         }
@@ -152,16 +158,28 @@ final class SpicyProxy
             return;
         }
 
-        $template = (string) ($this->config['canvas_path'] ?? '/api/canvas?trackId=');
-        $url = $base . $template . rawurlencode($trackId);
-        [$status, $body] = $this->fetchPublic($url);
-        if ($status === 0 || $status >= 500 || $status === 429) {
-            // Upstream trouble is not "no canvas": do not cache it.
-            $this->error(502, 'upstream_unavailable');
-            return;
+        if ($base !== '') {
+            $template = (string) ($this->config['canvas_path'] ?? '/api/canvas?trackId=');
+            [$status, $body] = $this->fetchPublic($base . $template . rawurlencode($trackId));
+            if ($status === 0 || $status >= 500 || $status === 429) {
+                // Upstream trouble is not "no canvas": do not cache it.
+                $this->error(502, 'upstream_unavailable');
+                return;
+            }
+            $canvasUrl = $status === 200 ? $this->canvasUrlFrom($body) : null;
+        } else {
+            try {
+                $canvas = new SpotifyCanvas($spDc, (string) $this->config['data_dir'], $this->config);
+                $found = $canvas->urlFor($trackId);
+            } catch (SpotifyCanvasException $e) {
+                // Never the cookie: only what went wrong, for the server log.
+                error_log('spicy-proxy canvas: ' . $e->getMessage());
+                $this->error(502, 'upstream_unavailable');
+                return;
+            }
+            $canvasUrl = $found !== null ? $this->validCanvasUrl($found) : null;
         }
 
-        $canvasUrl = $status === 200 ? $this->canvasUrlFrom($body) : null;
         if ($canvasUrl === null) {
             $out = json_encode(['error' => ['code' => 'no_canvas']]);
             $this->cachePut($cacheKey, 404, (string) $out, (int) ($this->config['canvas_ttl_not_found'] ?? 3600));
@@ -192,7 +210,13 @@ final class SpicyProxy
             return null;
         }
         $url = $list[0]['canvasUrl'] ?? null;
-        if (!is_string($url) || strlen($url) > 512 || preg_match('/[\s\x00-\x1f]/', $url) === 1) {
+        return is_string($url) ? $this->validCanvasUrl($url) : null;
+    }
+
+    /** [url] if it is an https URL on Spotify's canvas CDN (scdn.co) without surprises, else null. */
+    private function validCanvasUrl(string $url): ?string
+    {
+        if (strlen($url) > 512 || preg_match('/[\s\x00-\x1f]/', $url) === 1) {
             return null;
         }
         $parts = parse_url($url);

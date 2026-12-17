@@ -33,12 +33,15 @@ never shown again in the settings page. "Reset to defaults" removes both setting
 ## Canvas videos
 
 With "Look up canvas videos" on, the plugin also asks `GET /v1/canvas/{spotifyTrackId}` on the
-configured address. This route is not part of the Spicy Lyrics API: it exists on the community
-proxy (see `proxy/` for its source) and is skipped for the official API. The proxy looks the
-track up at a [Spotify-Canvas-API](https://github.com/Paxsenix0/Spotify-Canvas-API) instance,
-which uses undocumented Spotify endpoints and may conflict with Spotify's terms; you run that part
-at your own risk. Spotube plays the video only if you choose "Background" or "Cover" under
-Lyrics options → Canvas video (off by default).
+configured address. This route is not part of the Spicy Lyrics API: the community proxy answers it
+(source and setup in [`proxy/`](proxy/)), the official API has none and is skipped. The proxy
+looks the canvas up at Spotify with an account cookie that only lives on the server; users enter
+nothing. Spotube plays the video only if you choose "Background" or "Cover" under Lyrics options →
+Canvas video (off by default). This relies on undocumented Spotify endpoints and may conflict with
+Spotify's terms; the person running the proxy does so at their own risk.
+
+You can run the proxy yourself and enter its address in the plugin settings (https, or http for
+localhost and private-network addresses).
 
 ## Behaviour
 

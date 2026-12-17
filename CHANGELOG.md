@@ -8,6 +8,10 @@
   videos" (on by default; only the community proxy or a proxy of your own answers it, the
   official API has none). A canvas that fails to load never affects the lyrics.
 - A track without lyrics can still deliver a canvas.
+- The proxy (`proxy/`) now looks canvases up itself with a server-side Spotify cookie, no extra
+  service needed; setup notes for Plesk included.
+- The API address may be plain `http://` for localhost and private-network addresses, for a
+  proxy you run yourself.
 - Needs a Spotube build with the canvas fields (see README); older builds ignore them.
 
 ## 0.1.1
