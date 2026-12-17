@@ -27,6 +27,8 @@ internal data class ConfigSubmission(
     val apiKey: String = "",
     val removeKey: Boolean = false,
     val reset: Boolean = false,
+    /** Absent in messages of older pages: keep the saved choice. */
+    val canvas: Boolean? = null,
 )
 
 /**
@@ -44,7 +46,7 @@ internal fun applySubmission(current: SpicyLyricsConfig, message: String): Spicy
         submission.apiKey.isBlank() -> current.apiKey
         else -> normalizeApiKey(submission.apiKey) ?: current.apiKey
     }
-    return SpicyLyricsConfig(apiUrl = url, apiKey = key)
+    return SpicyLyricsConfig(apiUrl = url, apiKey = key, canvas = submission.canvas ?: current.canvas)
 }
 
 internal fun escapeHtml(value: String): String = buildString {
@@ -66,6 +68,7 @@ internal fun configPageHtml(config: SpicyLyricsConfig): String {
     val url = escapeHtml(config.apiUrl)
     val proxy = escapeHtml(DEFAULT_PROXY_URL)
     val official = escapeHtml(OFFICIAL_API_URL)
+    val canvasChecked = if (config.canvas) " checked" else ""
     val keyState = if (config.apiKey != null) {
         """<p class="ok">A key is saved. Leave the field empty to keep it.</p>
            <label class="row"><input id="removeKey" type="checkbox"> Remove the saved key</label>"""
@@ -106,11 +109,14 @@ the community proxy, which needs no key.</p>
 <form id="form" autocomplete="off">
   <label for="apiUrl">API address</label>
   <input id="apiUrl" type="url" value="$url" placeholder="$proxy" spellcheck="false">
-  <p class="hint">Default: $proxy. With your own key the official API ($official) is used unless you enter another https address.</p>
+  <p class="hint">Default: $proxy. With your own key the official API ($official) is used unless you enter another address. Running a proxy yourself? Enter its address, e.g. https://proxy.example or http://192.168.1.20:8080.</p>
 
   <label for="apiKey">Own API key (optional)</label>
   <input id="apiKey" type="password" placeholder="Bearer key from developers.spicylyrics.org" spellcheck="false">
   $keyState
+
+  <label class="row"><input id="canvas" type="checkbox"$canvasChecked> Look up canvas videos</label>
+  <p class="hint">A short looping video for many tracks. Spotube shows it behind the lyrics or as the cover once you pick that in the lyrics options (off by default). Needs the community proxy or a proxy of your own; the official API has none.</p>
 
   <p id="error" class="err"></p>
   <div class="buttons">
@@ -128,7 +134,9 @@ the community proxy, which needs no key.</p>
     if (v === "") return true;
     try {
       var u = new URL(v);
-      return u.protocol === "https:" && u.hostname !== "" && u.username === "" && u.password === "" && u.search === "" && u.hash === "";
+      var local = /^(localhost|[^.]+\.localhost|127(\.\d{1,3}){3}|10(\.\d{1,3}){3}|192\.168(\.\d{1,3}){2}|172\.(1[6-9]|2\d|3[01])(\.\d{1,3}){2})$/i.test(u.hostname);
+      var scheme = u.protocol === "https:" || (u.protocol === "http:" && local);
+      return scheme && u.hostname !== "" && u.username === "" && u.password === "" && u.search === "" && u.hash === "";
     } catch (e) { return false; }
   }
   var form = document.getElementById("form");
@@ -138,9 +146,9 @@ the community proxy, which needs no key.</p>
     var url = document.getElementById("apiUrl").value.trim();
     var key = document.getElementById("apiKey").value.trim();
     var remove = document.getElementById("removeKey");
-    if (!validUrl(url)) { error.textContent = "The address must be an https URL without credentials or query."; return; }
+    if (!validUrl(url)) { error.textContent = "The address must be an https URL (http only for this computer or your local network) without credentials or query."; return; }
     if (key !== "" && !/^[\x21-\x7e]{1,256}${'$'}/.test(key)) { error.textContent = "The key contains characters an API key cannot have."; return; }
-    send({ apiUrl: url, apiKey: key, removeKey: remove.type === "checkbox" && remove.checked });
+    send({ apiUrl: url, apiKey: key, removeKey: remove.type === "checkbox" && remove.checked, canvas: document.getElementById("canvas").checked });
   });
   document.getElementById("reset").addEventListener("click", function () { send({ reset: true }); });
 })();

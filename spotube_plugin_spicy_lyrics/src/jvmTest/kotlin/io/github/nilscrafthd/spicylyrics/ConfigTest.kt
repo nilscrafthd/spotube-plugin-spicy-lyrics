@@ -31,6 +31,17 @@ class ConfigTest {
         assertEquals("https://api.spicylyrics.org", normalizeApiUrl(" https://api.spicylyrics.org/ "))
         assertEquals("https://proxy.example/v1base", normalizeApiUrl("https://proxy.example/v1base"))
         assertNull(normalizeApiUrl("http://api.spicylyrics.org"))
+        // Plain http only for this machine or a private network.
+        assertEquals("http://localhost:8080", normalizeApiUrl("http://localhost:8080/"))
+        assertEquals("http://192.168.1.20:8080/api", normalizeApiUrl("HTTP://192.168.1.20:8080/api"))
+        assertEquals("http://10.0.0.5", normalizeApiUrl("http://10.0.0.5"))
+        assertEquals("http://127.0.0.1:9100", normalizeApiUrl("http://127.0.0.1:9100"))
+        assertEquals("http://172.16.0.1", normalizeApiUrl("http://172.16.0.1"))
+        assertNull(normalizeApiUrl("http://172.32.0.1"))
+        assertNull(normalizeApiUrl("http://8.8.8.8"))
+        assertNull(normalizeApiUrl("http://192.168.1.256"))
+        assertNull(normalizeApiUrl("http://localhost.evil.example"))
+        assertNull(normalizeApiUrl("http://192.168.1.1.evil.example"))
         assertNull(normalizeApiUrl("https://user@evil.example"))
         assertNull(normalizeApiUrl("https://evil.example?x=1"))
         assertNull(normalizeApiUrl("https://"))
@@ -54,6 +65,22 @@ class ConfigTest {
         assertEquals(SpicyLyricsConfig("https://proxy.example", "k1"), store.load())
         store.save(SpicyLyricsConfig())
         assertTrue(storage.values.isEmpty())
+        // Canvas is on by default; only turning it off is stored.
+        store.save(SpicyLyricsConfig(canvas = false))
+        assertFalse(store.load().canvas)
+        store.save(SpicyLyricsConfig(canvas = true))
+        assertTrue(storage.values.isEmpty())
+    }
+
+    @Test
+    fun theCanvasChoiceComesFromThePageAndOlderPagesKeepIt() {
+        val current = SpicyLyricsConfig(canvas = true)
+        assertFalse(applySubmission(current, """{"apiUrl":"","apiKey":"","canvas":false}""")!!.canvas)
+        assertTrue(applySubmission(SpicyLyricsConfig(canvas = false), """{"apiUrl":"","apiKey":"","canvas":true}""")!!.canvas)
+        assertFalse(applySubmission(SpicyLyricsConfig(canvas = false), """{"apiUrl":"","apiKey":""}""")!!.canvas)
+        assertTrue(applySubmission(SpicyLyricsConfig(canvas = false), """{"reset":true}""")!!.canvas)
+        assertTrue("id=\"canvas\" type=\"checkbox\" checked" in configPageHtml(current))
+        assertFalse("id=\"canvas\" type=\"checkbox\" checked" in configPageHtml(SpicyLyricsConfig(canvas = false)))
     }
 
     @Test
