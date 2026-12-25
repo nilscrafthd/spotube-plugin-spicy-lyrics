@@ -30,6 +30,19 @@ Spotube → Plugins → Spicy Lyrics → Configure:
 The key is stored in Spotube's per-plugin storage, sent only as a `Bearer` header over https and
 never shown again in the settings page. "Reset to defaults" removes both settings.
 
+## Canvas videos
+
+With "Look up canvas videos" on, the plugin also asks `GET /v1/canvas/{spotifyTrackId}` on the
+configured address. This route is not part of the Spicy Lyrics API: the community proxy answers it
+(source and setup in [`proxy/`](proxy/)), the official API has none and is skipped. The proxy
+looks the canvas up at Spotify with an account cookie that only lives on the server; users enter
+nothing. Spotube plays the video only if you choose "Background" or "Cover" under Lyrics options →
+Canvas video (off by default). This relies on undocumented Spotify endpoints and may conflict with
+Spotify's terms; the person running the proxy does so at their own risk.
+
+You can run the proxy yourself and enter its address in the plugin settings (https, or http for
+localhost and private-network addresses).
+
 ## Behaviour
 
 - Lookup order: Spotify track id, then ISRC, then a search by title, artist, album and duration;
@@ -50,6 +63,12 @@ Requirements: JDK 21, a Spotube checkout that contains the PR above next to this
 
 The plugin is written to `spotube_plugin_spicy_lyrics/build/distributions/plugin-production.smplug`
 and installed from Spotube's plugin page.
+
+**Release builds must run with the C locale** (`LC_ALL=C.UTF-8 ./gradlew --stop`, then the same
+variable on the build). The Zipline plugin compiles the JavaScript to QuickJS bytecode with the
+C library's number parser; under a German (or any decimal-comma) locale number literals such as
+`9.007199254740991E15` are baked in as `9`, and the finished plugin fails on every Long with
+"... can't be deserialized to Long due to a potential precision loss".
 
 The Spotube Gradle plugin (0.3.0) has no `configurable` option yet, so the build adds
 `"configurable": true` to the generated `plugin.json`.

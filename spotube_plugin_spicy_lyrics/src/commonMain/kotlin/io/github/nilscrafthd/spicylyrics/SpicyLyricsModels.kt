@@ -39,6 +39,10 @@ internal data class SpicyEnvelope<T>(
     @SerialName("Status") val status: Int = 0,
 )
 
+/** `/v1/canvas/{trackId}` of the community proxy (not part of the Spicy Lyrics API). */
+@Serializable
+internal data class SpicyCanvasBody(val canvasUrl: String? = null)
+
 @Serializable
 internal data class SpicyContributor(
     val username: String,

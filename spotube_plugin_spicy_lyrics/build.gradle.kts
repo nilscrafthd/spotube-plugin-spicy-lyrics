@@ -12,7 +12,7 @@ plugins {
 
 spotubePlugin {
     name = "Spicy Lyrics"
-    version = "0.1.1"
+    version = "0.1.2"
     apiVersion = "0.3.0"
     description = "Word-synced lyrics from the Spicy Lyrics developer API"
     author = "nilscrafthd"
