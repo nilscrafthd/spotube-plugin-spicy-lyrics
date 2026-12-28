@@ -76,6 +76,48 @@ class SpicyLyricsClientTest {
         assertTrue("duration=200.5" in search, search)
     }
 
+    private val appleLyrics = LINE_LYRICS.replace("spicy_lyrics", "apple_music").replace("Hello", "Apple")
+    private val isrcTrack = track(id = "yt", externalUri = "https://music.youtube.com/watch?v=1", isrc = "USUM70824409")
+
+    private fun isrcHttp(search: org.spotube.plugin_interfaces.host_apis.HttpResponse, other: String = LINE_LYRICS) = FakeHttp { url ->
+        when {
+            "/v1/tracks/search" in url -> search
+            url.endsWith("/v1/lyrics/USUM70824409") -> ok(appleLyrics)
+            else -> ok(other)
+        }
+    }
+
+    private suspend fun textFor(http: FakeHttp) =
+        SpicyLyricsClient(http).lyricsFor(SpicyLyricsConfig(), isrcTrack)!!.syncedLyrics!!.single().text
+
+    @Test
+    fun anIsrcThatOnlyFindsAppleMusicLooksForTheCommunitySync() = runTest {
+        val exact = ok("""{"Body":{"results":[{"id":"OTHERID","tier":"exact"}]},"Status":200}""")
+        assertEquals("Hello", textFor(isrcHttp(exact)))
+        // Another Apple Music sync is no gain, and a failed or fuzzy search keeps what was found.
+        assertEquals("Apple", textFor(isrcHttp(exact, other = appleLyrics.replace("Apple", "Other"))))
+        assertEquals("Apple", textFor(isrcHttp(status(429))))
+        assertEquals("Apple", textFor(isrcHttp(ok("""{"Body":{"results":[{"id":"OTHERID","tier":"likely"}]},"Status":200}"""))))
+    }
+
+    @Test
+    fun aSpotifyIdIsNotSearchedAgain() = runTest {
+        val http = FakeHttp { ok(appleLyrics) }
+        SpicyLyricsClient(http).lyricsFor(SpicyLyricsConfig(canvas = false), track())
+        assertEquals(1, http.requests.size)
+    }
+
+    @Test
+    fun anUnapprovedAppIsNamedAsTheReason() = runTest {
+        for (code in listOf("approved_only", "sdk_only")) {
+            val http = FakeHttp { ok("""{"Body":{"error":"$code"},"Status":403}""").copy(statusCode = 403) }
+            for (config in listOf(SpicyLyricsConfig(canvas = false), SpicyLyricsConfig(apiKey = "dummy-key"))) {
+                val e = assertFailsWith<SpicyLyricsException> { SpicyLyricsClient(http).lyricsFor(config, track()) }
+                assertTrue("not approved" in e.message!!, e.message)
+            }
+        }
+    }
+
     @Test
     fun errorsAreShownNotHidden() = runTest {
         for ((code, text) in listOf(429 to "rate limit", 500 to "HTTP 500", 401 to "refused")) {

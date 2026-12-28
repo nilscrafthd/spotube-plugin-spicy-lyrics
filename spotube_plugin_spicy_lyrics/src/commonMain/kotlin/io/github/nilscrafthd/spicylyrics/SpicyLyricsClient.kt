@@ -78,24 +78,43 @@ class SpicyLyricsClient(private val http: HttpClientAPI) {
 
     private suspend fun lyricsOnlyFor(config: SpicyLyricsConfig, track: MetadataTrack): LyricsResponse? {
         // Spotify id first: community syncs belong to one Spotify release.
-        val ids = listOfNotNull(
-            spotifyTrackIdOf(track.id, track.externalUri),
-            normalizedIsrc(track.isrcCode)
-        ).distinct()
+        val spotifyId = spotifyTrackIdOf(track.id, track.externalUri)
+        val ids = listOfNotNull(spotifyId, normalizedIsrc(track.isrcCode)).distinct()
 
         for (id in ids) {
-            lyricsById(config, id)?.let { return it }
+            val found = lyricsById(config, id) ?: continue
+            // An ISRC stands for one release and can miss the community sync of another.
+            if (spotifyId != null || found.isCommunity) return found.lyrics
+            return (communitySyncOfAnotherRelease(config, track, found) ?: found).lyrics
         }
         val found = search(config, track) ?: return null
-        return if (found in ids) null else lyricsById(config, found)
+        return if (found in ids) null else lyricsById(config, found)?.lyrics
     }
 
-    private suspend fun lyricsById(config: SpicyLyricsConfig, id: String): LyricsResponse? {
+    /** A community sync found by searching for [track], or null. Never fails: [current] is good enough. */
+    private suspend fun communitySyncOfAnotherRelease(
+        config: SpicyLyricsConfig,
+        track: MetadataTrack,
+        current: Found,
+    ): Found? = try {
+        search(config, track)
+            ?.takeIf { it != current.spotifyId }
+            ?.let { lyricsById(config, it) }
+            ?.takeIf { it.isCommunity }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
+
+    private class Found(val lyrics: LyricsResponse, val spotifyId: String?, val isCommunity: Boolean)
+
+    private suspend fun lyricsById(config: SpicyLyricsConfig, id: String): Found? {
         val response = get(config, "/v1/lyrics/${encodeComponent(id)}") ?: return null
         val body = spicyJson.decodeFromString<SpicyEnvelope<SpicyLyricsBody>>(response).body ?: return null
-        return body.toLyricsResponse().takeIf {
-            !it.syncedLyrics.isNullOrEmpty() || !it.plainLyrics.isNullOrBlank()
-        }
+        val lyrics = body.toLyricsResponse()
+        if (lyrics.syncedLyrics.isNullOrEmpty() && lyrics.plainLyrics.isNullOrBlank()) return null
+        return Found(lyrics, body.id, isCommunity = body.source == SOURCE_COMMUNITY)
     }
 
     /** Looks the track up by title/artist/album/duration; only an `exact` match is trusted. */
@@ -127,13 +146,26 @@ class SpicyLyricsClient(private val http: HttpClientAPI) {
             in 200..299 -> response.body
             400, 404 -> null // unknown id or no lyrics
             401, 403 -> throw SpicyLyricsException(
-                if (config.apiKey != null) "Spicy Lyrics refused your API key. Check it in the plugin settings."
+                if (errorCodeOf(response.body) in APPROVAL_ERRORS) {
+                    if (config.apiKey != null) "Spicy Lyrics has not approved the app of your API key for this. Ask hi@spicylyrics.org for a Server app."
+                    else "Spicy Lyrics has not approved the app of this proxy."
+                } else if (config.apiKey != null) "Spicy Lyrics refused your API key. Check it in the plugin settings."
                 else "The Spicy Lyrics proxy refused the request (HTTP ${response.statusCode})."
             )
             429 -> throw SpicyLyricsException("Spicy Lyrics rate limit reached. Try again in a minute.")
             else -> throw SpicyLyricsException("Spicy Lyrics answered HTTP ${response.statusCode}. Try again later.")
         }
     }
+}
+
+/** Refusals that no other key of the same app gets around: the app needs approval, or another type. */
+private val APPROVAL_ERRORS = setOf("approved_only", "sdk_only")
+
+/** The error code of an API answer (`Body.error`), or null when there is none to read. */
+private fun errorCodeOf(body: String?): String? = try {
+    body?.let { spicyJson.decodeFromString<SpicyEnvelope<SpicyErrorBody>>(it).body?.error }
+} catch (e: Exception) {
+    null
 }
 
 /** Percent-encodes [value] for a URL path segment or query value (RFC 3986 unreserved kept). */

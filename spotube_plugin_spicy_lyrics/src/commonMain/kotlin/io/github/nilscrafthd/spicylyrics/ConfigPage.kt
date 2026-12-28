@@ -115,6 +115,8 @@ the community proxy, which needs no key.</p>
   <input id="apiKey" type="password" placeholder="Bearer key from developers.spicylyrics.org" spellcheck="false">
   $keyState
 
+  <p class="hint">Only Apple Music lyrics? Spicy Lyrics gives community syncs to approved apps only. Ask hi@spicylyrics.org to approve the app of your key. Songs without a community sync always use Apple Music.</p>
+
   <label class="row"><input id="canvas" type="checkbox"$canvasChecked> Look up canvas videos</label>
   <p class="hint">A short looping video for many tracks. Spotube shows it behind the lyrics or as the cover once you pick that in the lyrics options (off by default). Needs the community proxy or a proxy of your own; the official API has none.</p>
 

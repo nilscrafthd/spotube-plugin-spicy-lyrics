@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.3
+
+- Tracks without a Spotify id (looked up by ISRC) no longer stop at the Apple Music sync: the plugin
+  also searches for the Spotify release and uses its community sync if there is one.
+- A key or proxy whose app Spicy Lyrics has not approved gets an error that says so.
+- The settings page and README explain why only Apple Music lyrics may show up: Spicy Lyrics is
+  moving community syncs to approved apps, which the plugin cannot change.
+
 ## 0.1.2
 
 - Canvas videos: the plugin asks the community proxy for the track's Spotify Canvas (short looping

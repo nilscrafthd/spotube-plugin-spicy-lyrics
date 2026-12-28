@@ -95,12 +95,17 @@ internal data class SpicyStaticLine(
 @Serializable
 internal data class SpicyLyricsBody(
     @SerialName("Type") val type: String,
+    /** The Spotify id of the release that answered, whichever id was asked for. */
+    val id: String? = null,
     val source: String = "unknown",
     @SerialName("SongWriters") val songWriters: List<String>? = null,
     @SerialName("UploadAttribution") val uploadAttribution: SpicyUploadAttribution? = null,
     @SerialName("Content") val content: List<SpicyContentLine>? = null,
     @SerialName("Lines") val lines: List<SpicyStaticLine>? = null,
 )
+
+@Serializable
+internal data class SpicyErrorBody(val error: String? = null)
 
 @Serializable
 internal data class SpicySearchResult(
@@ -126,9 +131,12 @@ private fun SpicyContributor.toContributor(role: String): LyricsContributor? =
 
 private fun Double.toMillis(): Long = (this * 1000).roundToLong()
 
+/** `source` of a community sync. */
+internal const val SOURCE_COMMUNITY = "spicy_lyrics"
+
 /** Provider names, as the Spicy Lyrics attribution rules ask them to be shown. */
 internal fun spicySourceName(source: String): String? = when (source) {
-    "spicy_lyrics" -> "Spicy Lyrics"
+    SOURCE_COMMUNITY -> "Spicy Lyrics"
     "apple_music" -> "Apple Music"
     "spotify" -> "Spotify"
     else -> null // "unknown": the UI says the source is unknown
@@ -167,7 +175,7 @@ private fun SpicyVocalGroup.romanized(): String? {
 internal fun SpicyLyricsBody.toLyricsResponse(): LyricsResponse {
     val attribution = LyricsAttribution(
         provider = spicySourceName(source) ?: "",
-        url = SPICY_LYRICS_HOMEPAGE.takeIf { source == "spicy_lyrics" },
+        url = SPICY_LYRICS_HOMEPAGE.takeIf { source == SOURCE_COMMUNITY },
         contributors = listOfNotNull(
             uploadAttribution?.uploader?.toContributor(ROLE_UPLOADER),
             uploadAttribution?.maker?.toContributor(ROLE_MAKER),
