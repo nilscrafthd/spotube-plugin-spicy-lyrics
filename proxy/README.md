@@ -44,6 +44,17 @@ return [
 | `path_prefix` | `''` | Strip this prefix from request paths |
 | `upstream` | `https://api.spicylyrics.org` | Spicy Lyrics API base (https; http only for localhost) |
 
+## Only Apple Music lyrics?
+
+The proxy passes on what the API answers for `secret_key`. Spicy Lyrics gives community syncs to
+approved apps only ([details](https://developers.spicylyrics.org/docs/moving-to-the-sdk)); ask
+hi@spicylyrics.org to approve yours as a Server app. After that, delete `var/cache/` once, or the old
+answers stay until `cache_ttl` runs out.
+
+Read the [Terms](https://developers.spicylyrics.org/terms) before running a proxy: a key may serve
+the users of your own application, but not an endpoint that others can call. `client_tokens`
+restricts who gets in.
+
 ## Canvas
 
 `/v1/canvas/{22-character Spotify track id}` answers `{"canvasUrl":"https://canvaz.scdn.co/..."}`

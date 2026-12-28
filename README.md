@@ -30,6 +30,14 @@ Spotube → Plugins → Spicy Lyrics → Configure:
 The key is stored in Spotube's per-plugin storage, sent only as a `Bearer` header over https and
 never shown again in the settings page. "Reset to defaults" removes both settings.
 
+## Only Apple Music lyrics?
+
+The API picks the source itself (community sync first, then Apple Music); the plugin cannot ask for
+one. If every song comes from Apple Music, the app behind the key is probably not approved: Spicy
+Lyrics is [moving to approved apps](https://developers.spicylyrics.org/docs/moving-to-the-sdk), and
+others get no community lyrics. Check your app in the dashboard and write to hi@spicylyrics.org. The
+same applies to the key of a proxy.
+
 ## Canvas videos
 
 With "Look up canvas videos" on, the plugin also asks `GET /v1/canvas/{spotifyTrackId}` on the
@@ -46,7 +54,8 @@ localhost and private-network addresses).
 ## Behaviour
 
 - Lookup order: Spotify track id, then ISRC, then a search by title, artist, album and duration;
-  only an `exact` search match is used.
+  only an `exact` search match is used. If an ISRC only finds an Apple Music sync, the search is
+  tried as well, since the community sync may belong to another release.
 - No lyrics: the plugin returns nothing. It does not fall back to another source.
 - Errors (rate limit, refused key, server or network error) are reported to Spotube, which shows
   the message instead of the lyrics.
